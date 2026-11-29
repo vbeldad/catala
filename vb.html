@@ -5705,7 +5705,8 @@ function printCurrentSection() {
                 html += (q.includes('___') ? q.split('___').map(esc).join(inp) : `<span class="lb-q">${esc(q)}</span> ` + inp) +
                     '<span class="lb-fix"></span>' + esHtml;
             } else if (ex.type === 'choice') {
-                const opts = it.opts || ex.opts;
+                const sharedOpts = !it.opts || items.every(x => x.opts === it.opts);
+                const opts = sharedOpts ? (it.opts || ex.opts) : it.opts.map(v => [Math.random(), v]).sort((x, y) => x[0] - y[0]).map(v => v[1]);
                 html += (it.say ? sayBtn(it.say) : '') + `<span class="lb-q">${it.q ? esc(it.q) : 'Escolta…'}</span>` + esHtml;
                 html += `<div class="lb-opts">${opts.map(o => `<button class="lb-opt" data-o="${esc(o)}">${esc(o)}</button>`).join('')}</div>`;
             } else {
@@ -6437,8 +6438,8 @@ function printCurrentSection() {
     function quizHtml(t, printMode) {
         return '<div class="gr-quiz"><div class="gr-quiz-t">🎯 Comprova-ho</div>' + t.q.map((q, i) =>
             '<div class="gr-q" data-q="' + i + '"><div class="gr-q-t">' + (i + 1) + '. ' + q[0] + '</div><div class="lb-opts">' +
-            q[1].map((o, j) => printMode ? '<span class="lb-opt">' + String.fromCharCode(97 + j) + ') ' + o + '</span>'
-                : '<button class="lb-opt" type="button" data-o="' + j + '">' + o + '</button>').join('') + '</div></div>').join('') + '</div>';
+            (printMode ? q[1].map((o, j) => j) : q[1].map((o, j) => [Math.random(), j]).sort((x, y) => x[0] - y[0]).map(v => v[1])).map(j => { const o = q[1][j]; return printMode ? '<span class="lb-opt">' + String.fromCharCode(97 + j) + ') ' + o + '</span>'
+                : '<button class="lb-opt" type="button" data-o="' + j + '">' + o + '</button>'; }).join('') + '</div></div>').join('') + '</div>';
     }
     function topicHtml(t, printMode) {
         const num = TOPICS.indexOf(t) + 1;
