@@ -413,6 +413,7 @@
   .lb-bank-o { background: var(--dark2); color: var(--cream); border: 1px solid #c9a84c50; border-radius: 0.5rem; font-size: 0.88rem; padding: 4px 9px; cursor: pointer; font-family: inherit; text-align: left; }
   .lb-bank-o b { color: var(--gold); margin-right: 4px; }
   .lb-bank-o.used { opacity: .4; text-decoration: line-through; }
+  .lb-bank-txt { cursor: default; font-weight: 600; }
   .lb-bank-in { display: inline-block; max-width: 100%; padding: 3px 7px; font-size: 0.95rem; vertical-align: baseline; margin: 2px 0; }
   .lb-item .lb-fix { margin-left: 6px; }
   .lb-fix { color: #4ade80; font-size: 0.82rem; margin-left: 6px; }
@@ -5554,7 +5555,8 @@ function printCurrentSection() {
 
     // ===== ÍNDEX =====
     const TYPES = { listen: '🔊 Escoltar', choice: '☑️ Triar', gap: '✍️ Escriure' };
-    const exType = ex => /🔊/.test(ex.instr) ? 'listen' : ex.type === 'gap' ? 'gap' : 'choice';
+    const isFillGap = ex => ex.type === 'choice' && !ex.opts && Array.isArray(ex.items) && ex.items.length > 0 && ex.items.every(it => it.opts && String(it.q || '').split('___').length === 2);
+    const exType = ex => /🔊/.test(ex.instr) ? 'listen' : (ex.type === 'gap' || isFillGap(ex)) ? 'gap' : 'choice';
     const fold = t => String(t).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[’‘´`]/g, "'");
     const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
     const ENTRIES = [];
@@ -5687,13 +5689,27 @@ function printCurrentSection() {
         const st = { right: 0, answered: 0, n: items.length };
         const mark = BEST[key] === 'full' ? ' ✅' : '';
         // Mode «banc»: moltes opcions compartides → es mostren una sola vegada a dalt i a cada pregunta s'escriu la resposta
-        const bank = ex.type === 'choice' && ex.opts && ex.opts.length >= 2 && !/🔊/.test(ex.instr) && items.every(it => !it.opts || it.opts === ex.opts);
-        const bankOpts = bank ? sh(ex.opts.slice()) : [];
+        const sharedBank = ex.type === 'choice' && ex.opts && ex.opts.length >= 2 && !/🔊/.test(ex.instr) && items.every(it => !it.opts || it.opts === ex.opts);
+        // Mode «escriure»: omplir el buit (___) amb opcions pròpies a cada frase → totes les opcions a dalt i s'escriu la resposta
+        const bkey = t => String(t).toLowerCase().replace(/[’‘`´]/g, "'").replace(/\s*'\s*/g, "'").replace(/\s+/g, ' ').trim().replace(/^[—–\-]+$/, '—');
+        const fillGap = !sharedBank && ex.type === 'choice' && !/🔊/.test(ex.instr) && items.length > 0 &&
+            items.every(it => it.opts && it.opts.length >= 2 && String(it.q || '').split('___').length === 2);
+        const bank = sharedBank || fillGap;
+        let srcOpts = sharedBank ? ex.opts : [];
+        if (fillGap) {
+            const seen = new Map();
+            items.forEach(it => it.opts.forEach(o => { const k = bkey(o); if (!seen.has(k) || o === o.toLowerCase()) seen.set(k, k === '—' ? '—' : o); }));
+            srcOpts = [...seen.values()];
+        }
+        const bankOpts = fillGap ? srcOpts.slice().sort((x, y) => (y === '—') - (x === '—') || x.localeCompare(y, 'ca')) : bank ? sh(srcOpts.slice()) : [];
         const L = k => String.fromCharCode(65 + k);
-        const instr = bank ? ex.instr.replace(/\b([Tt])ria\b/g, (m, t) => t === 'T' ? 'Escriu' : 'escriu') + ' Escriu la resposta (o la lletra) al quadre; també pots tocar una opció.' : ex.instr;
-        const bankW = bank ? Math.min(240, Math.max(70, Math.max(...ex.opts.map(o => o.length)) * 9 + 26)) : 0;
+        const hasDash = bankOpts.includes('—');
+        const instr = fillGap ? ex.instr.replace(/\b([Tt])ria\b/g, (m, t) => t === 'T' ? 'Escriu' : 'escriu') + ' ✍️ Escriu la resposta al buit (les opcions són a dalt).' + (hasDash ? ' Per a «—» (sense article) escriu un guió: -' : '')
+            : bank ? ex.instr.replace(/\b([Tt])ria\b/g, (m, t) => t === 'T' ? 'Escriu' : 'escriu') + ' Escriu la resposta (o la lletra) al quadre; també pots tocar una opció.' : ex.instr;
+        const bankW = bank ? Math.min(240, Math.max(70, Math.max(...srcOpts.map(o => String(o).length)) * 9 + 26)) : 0;
         let html = `<div class="lb-card-head"><span class="lb-card-title">${esc(ex.title)}${mark}</span><span class="lb-score">0 / ${items.length}</span></div><div class="lb-instr">${esc(instr)}</div>`;
-        if (bank) html += `<div class="lb-bank"><div class="lb-bank-t">📋 Opcions</div><div class="lb-bank-list">${bankOpts.map((o, k) => `<button class="lb-bank-o" type="button" data-k="${k}"><b>${L(k)}</b>${esc(o)}</button>`).join('')}</div></div>`;
+        if (fillGap) html += `<div class="lb-bank"><div class="lb-bank-t">📋 Opcions</div><div class="lb-bank-list">${bankOpts.map(o => `<span class="lb-bank-o lb-bank-txt">${esc(o)}</span>`).join('')}</div></div>`;
+        else if (bank) html += `<div class="lb-bank"><div class="lb-bank-t">📋 Opcions</div><div class="lb-bank-list">${bankOpts.map((o, k) => `<button class="lb-bank-o" type="button" data-k="${k}"><b>${L(k)}</b>${esc(o)}</button>`).join('')}</div></div>`;
         items.forEach((it, j) => {
             html += `<div class="lb-item" data-j="${j}">`;
             const oj = typeof ex.items === 'function' ? -1 : ex.items.indexOf(it);
@@ -5739,7 +5755,7 @@ function printCurrentSection() {
 
         if (bank) {
             const inputs = [...card.querySelectorAll('.lb-bank-in')];
-            const chips = [...card.querySelectorAll('.lb-bank-o')];
+            const chips = fillGap ? [] : [...card.querySelectorAll('.lb-bank-o')];
             const loose = t => fold(String(t)).replace(/[^a-z0-9ñ]/g, '');
             // Converteix el que s'ha escrit (lletra o text) en una opció del banc
             const resolve = v => {
@@ -5749,13 +5765,20 @@ function printCurrentSection() {
                 if (/^[a-z]$/i.test(t)) { const k = t.toUpperCase().charCodeAt(0) - 65; return bankOpts[k] !== undefined ? bankOpts[k] : null; }
                 return null;
             };
-            const unique = new Set(items.map(it => it.a)).size === items.length;
+            const unique = !fillGap && new Set(items.map(it => it.a)).size === items.length;
             const refreshUsed = () => {
                 if (!unique) return;
                 const used = new Set(inputs.map(i => resolve(i.value)).filter(Boolean));
                 chips.forEach(c => c.classList.toggle('used', used.has(bankOpts[+c.dataset.k])));
             };
             const mark1 = (inp, j, showSol) => {
+                if (fillGap) {
+                    const a = items[j].a, typed = inp.value.trim(), ok = !!typed && bkey(typed) === bkey(a), fix = inp.parentElement.querySelector('.lb-fix');
+                    inp.classList.toggle('ok', ok); inp.classList.toggle('bad', !ok);
+                    const acc = !ok && typed && fold(bkey(typed)) === fold(bkey(a));
+                    fix.textContent = ok ? '' : acc ? '⚠ Compte amb l\'accent: ' + a : showSol ? '→ ' + a : '';
+                    return ok;
+                }
                 const a = items[j].a, got = resolve(inp.value), ok = got === a, fix = inp.parentElement.querySelector('.lb-fix');
                 inp.classList.toggle('ok', ok); inp.classList.toggle('bad', !ok);
                 const typed = inp.value.trim();
